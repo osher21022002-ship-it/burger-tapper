@@ -1,0 +1,1063 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Burger Tapper — Тапалка Бургера</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: radial-gradient(circle at 50% 25%, #2e1a12 0%, #160c08 55%, #0d0705 100%);
+      color: #fff6ea;
+      touch-action: manipulation;
+    }
+
+    /* Нео-брутализм / тёмный фуд-корт */
+    .card-brutal {
+      background: rgba(34, 21, 16, 0.9);
+      border: 2px solid #4a2e22;
+      box-shadow: 0 6px 0 #120906;
+    }
+
+    .btn-brutal {
+      border: 2px solid #1a0f0a;
+      box-shadow: 0 4px 0 #1a0f0a;
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+    .btn-brutal:active {
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #1a0f0a;
+    }
+
+    /* Анимация бургера */
+    .burger-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      flex: 1;
+      min-height: 240px;
+      max-height: 44vh;
+    }
+
+    .burger-glow {
+      position: absolute;
+      width: 240px;
+      height: 240px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 166, 43, 0.28) 0%, rgba(255, 94, 0, 0) 70%);
+      filter: blur(8px);
+      transition: all 0.25s ease;
+      pointer-events: none;
+    }
+
+    .burger-glow.fever {
+      width: 290px;
+      height: 290px;
+      background: radial-gradient(circle, rgba(255, 81, 0, 0.72) 0%, rgba(255, 196, 0, 0.35) 45%, rgba(255, 0, 0, 0) 75%);
+      animation: feverPulse 0.45s infinite alternate ease-in-out;
+    }
+
+    @keyframes feverPulse {
+      from { transform: scale(0.95); opacity: 0.85; }
+      to { transform: scale(1.12); opacity: 1; }
+    }
+
+    #burger-btn {
+      position: relative;
+      z-index: 10;
+      background: transparent;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+      outline: none;
+      touch-action: manipulation;
+      transition: transform 0.12s cubic-bezier(0.22, 1.4, 0.36, 1);
+      filter: drop-shadow(0 18px 20px rgba(0, 0, 0, 0.55));
+    }
+
+    #burger-btn.squish {
+      transform: scale(1.1, 0.84) translateY(8px);
+    }
+
+    #burger-svg {
+      width: min(68vw, 260px);
+      height: auto;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Всплывающие цифры */
+    .floating-text {
+      position: fixed;
+      z-index: 50;
+      pointer-events: none;
+      font-weight: 900;
+      font-size: 1.55rem;
+      color: #ffd166;
+      text-shadow: 0 3px 0 #5c2200, 0 6px 14px rgba(0, 0, 0, 0.65);
+      animation: floatUp 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      will-change: transform, opacity;
+    }
+
+    .floating-text.fever {
+      color: #ff6b2b;
+      font-size: 1.9rem;
+      text-shadow: 0 3px 0 #3d0000, 0 0 18px rgba(255, 166, 0, 0.9);
+    }
+
+    @keyframes floatUp {
+      0% { transform: translate(-50%, -20%) scale(0.75); opacity: 1; }
+      25% { transform: translate(-50%, -55%) scale(1.15); opacity: 1; }
+      100% { transform: translate(-50%, -145%) scale(0.95); opacity: 0; }
+    }
+
+    /* Частицы */
+    .particle {
+      position: fixed;
+      z-index: 40;
+      pointer-events: none;
+      border-radius: 9999px;
+      will-change: transform, opacity;
+    }
+
+    /* Скролл магазина */
+    .shop-scroll {
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .shop-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    /* Плавное появление модалки */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(8, 4, 3, 0.78);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+  </style>
+  <link rel="stylesheet" href="offline.css">
+</head>
+<body class="flex flex-col h-full w-full">
+
+  <!-- ВЕРХНЯЯ ПАНЕЛЬ -->
+  <header class="w-full px-3 pt-3 pb-2 shrink-0">
+    <div class="max-w-md mx-auto flex flex-col gap-2">
+      <!-- Ряд со звуком и сбросом -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-amber-500 text-stone-950 font-black text-lg border-2 border-stone-950 shadow">
+            🍔
+          </span>
+          <div class="truncate">
+            <h1 class="text-sm font-black tracking-wide uppercase text-amber-300 leading-none">Burger Tapper</h1>
+            <p id="active-burger-name" class="text-xs text-stone-300 font-semibold truncate mt-0.5">Простой чизбургер</p>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button id="sound-toggle" class="btn-brutal rounded-xl bg-stone-800 px-2.5 py-1.5 text-sm font-bold text-amber-200" title="Звук">
+            🔊
+          </button>
+          <button id="reset-open-btn" class="btn-brutal rounded-xl bg-stone-800 px-2.5 py-1.5 text-xs font-extrabold text-rose-300" title="Сброс прогресса">
+            СБРОС
+          </button>
+        </div>
+      </div>
+
+      <!-- Счётчик монеток -->
+      <div class="card-brutal rounded-2xl px-4 py-2.5 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-amber-200/75 font-extrabold">Баланс</div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="text-2xl">🪙</span>
+            <span id="coin-count" class="text-3xl font-black tracking-tight text-amber-300">0</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-[11px] uppercase tracking-wider text-emerald-300/80 font-extrabold">За тап</div>
+          <div id="per-tap-display" class="text-xl font-black text-emerald-400 mt-0.5">+1</div>
+          <div id="fever-badge" class="hidden text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-orange-500 text-stone-950 mt-0.5 inline-block">
+            ЖАРА x2!
+          </div>
+        </div>
+      </div>
+
+      <!-- Шкала комбо / жары -->
+      <div class="flex items-center gap-2 px-1">
+        <span id="combo-icon" class="text-sm">🔥</span>
+        <div class="flex-1 h-3 bg-stone-900 rounded-full border-2 border-stone-700 overflow-hidden">
+          <div id="combo-bar" class="h-full w-0 bg-gradient-to-r from-amber-400 via-orange-500 to-rose-500 transition-all duration-100"></div>
+        </div>
+        <span id="combo-label" class="text-[11px] font-black text-stone-300 w-12 text-right">x1</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ЦЕНТРАЛЬНАЯ ЗОНА С БУРГЕРОМ -->
+  <main class="burger-stage shrink-0 px-4">
+    <div id="burger-glow" class="burger-glow"></div>
+    <button id="burger-btn" aria-label="Тапни по бургеру">
+      <svg id="burger-svg" viewBox="0 0 260 220" xmlns="http://www.w3.org/2000/svg"></svg>
+    </button>
+  </main>
+
+  <!-- НИЖНИЙ МАГАЗИН БУРГЕРОВ -->
+  <section class="flex-1 min-h-0 w-full max-w-md mx-auto flex flex-col px-3 pb-3">
+    <div class="flex items-center justify-between mb-2 px-1 shrink-0">
+      <h2 class="text-sm font-black uppercase tracking-wider text-amber-200">
+        🍔 Бургеры (<span id="owned-count">1</span>/12)
+      </h2>
+      <span class="text-[11px] font-semibold text-stone-400">
+        Доход от лучшего
+      </span>
+    </div>
+
+    <div id="shop-list" class="shop-scroll flex flex-col gap-2 pb-2 flex-1"></div>
+  </section>
+
+
+    <div class="upgrade-heading">⚡ УЛУЧШЕНИЯ</div>
+    <div id="upgrade-list" class="shop-scroll upgrade-list"></div>
+
+  <!-- МОДАЛЬНОЕ ОКНО СБРОСА (без alert/confirm) -->
+  <div id="reset-modal" class="modal-backdrop">
+    <div class="card-brutal rounded-3xl p-5 w-full max-w-xs text-center">
+      <div class="text-3xl mb-2">⚠️</div>
+      <h3 class="text-lg font-black text-amber-200">Сбросить прогресс?</h3>
+      <p class="text-sm text-stone-300 mt-1.5">Все монетки и купленные бургеры будут удалены.</p>
+      <div class="flex gap-2.5 mt-4">
+        <button id="reset-cancel-btn" class="btn-brutal flex-1 rounded-xl bg-stone-700 py-2.5 text-sm font-extrabold text-white">
+          Отмена
+        </button>
+        <button id="reset-confirm-btn" class="btn-brutal flex-1 rounded-xl bg-rose-600 py-2.5 text-sm font-extrabold text-white">
+          Да, сбросить
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // ДАННЫЕ 8 УНИКАЛЬНЫХ БУРГЕРОВ
+    // =========================================================================
+    const BURGERS = [
+      {
+        id: 'cheese',
+        name: 'Простой чизбургер',
+        price: 0,
+        perTap: 1,
+        desc: 'Классика: булочка, сочная котлета, сыр',
+        theme: {
+          bunTop: '#f3a446',
+          bunBottom: '#d9862a',
+          bunStroke: '#7d3e07',
+          sesame: '#fff3cf',
+          patties: 1,
+          pattyColor: '#6d351d',
+          pattyStroke: '#381709',
+          cheese: '#ffd23f',
+          lettuce: '#58b347',
+          sauce: '#e63946',
+          extras: [],
+          glow: 'rgba(255, 166, 43, 0.30)',
+          accent: '#f59e0b'
+        }
+      },
+      {
+        id: 'bacon',
+        name: 'Двойной бекон',
+        price: 50,
+        perTap: 3,
+        desc: 'Две котлеты и хрустящий бекон',
+        theme: {
+          bunTop: '#eb9638',
+          bunBottom: '#c9741f',
+          bunStroke: '#6b3306',
+          sesame: '#ffefc2',
+          patties: 2,
+          pattyColor: '#612d18',
+          pattyStroke: '#2f1207',
+          cheese: '#ffc82c',
+          lettuce: '#4da63f',
+          sauce: '#b52b27',
+          extras: ['bacon'],
+          glow: 'rgba(239, 68, 68, 0.32)',
+          accent: '#ef4444'
+        }
+      },
+      {
+        id: 'chicken',
+        name: 'Чикен Криспи',
+        price: 200,
+        perTap: 8,
+        desc: 'Хрустящее куриное филе и свежий салат',
+        theme: {
+          bunTop: '#f6b856',
+          bunBottom: '#de9835',
+          bunStroke: '#804d0a',
+          sesame: '#fff8de',
+          patties: 1,
+          pattyColor: '#d98e32',
+          pattyStroke: '#7a4508',
+          cheese: '#ffe066',
+          lettuce: '#65c452',
+          sauce: '#f4e3b2',
+          extras: ['tomato'],
+          glow: 'rgba(250, 204, 21, 0.32)',
+          accent: '#eab308'
+        }
+      },
+      {
+        id: 'truffle',
+        name: 'Грибной Трюфель',
+        price: 750,
+        perTap: 20,
+        desc: 'Жареные грибы и сливочный трюфель',
+        theme: {
+          bunTop: '#d49a6a',
+          bunBottom: '#b0784a',
+          bunStroke: '#593418',
+          sesame: '#f7e6d5',
+          patties: 2,
+          pattyColor: '#4f2818',
+          pattyStroke: '#241008',
+          cheese: '#f2e8cf',
+          lettuce: '#5a8f49',
+          sauce: '#c9b79c',
+          extras: ['mushrooms'],
+          glow: 'rgba(180, 145, 110, 0.38)',
+          accent: '#d6a473'
+        }
+      },
+      {
+        id: 'jalapeno',
+        name: 'Огненный Халапеньо',
+        price: 2500,
+        perTap: 55,
+        desc: 'Острый перец и пылающий соус',
+        theme: {
+          bunTop: '#e86f2c',
+          bunBottom: '#bd4d15',
+          bunStroke: '#5c1e04',
+          sesame: '#ffe3a8',
+          patties: 2,
+          pattyColor: '#5c2214',
+          pattyStroke: '#2b0d06',
+          cheese: '#ffaa00',
+          lettuce: '#43a047',
+          sauce: '#ff2a00',
+          extras: ['jalapeno'],
+          glow: 'rgba(255, 85, 0, 0.45)',
+          accent: '#ff5722'
+        }
+      },
+      {
+        id: 'mamba',
+        name: 'Чёрный Мамба-бургер',
+        price: 8000,
+        perTap: 140,
+        desc: 'Булочка с углём, двойной чеддер и дым',
+        theme: {
+          bunTop: '#2b2b30',
+          bunBottom: '#1c1c20',
+          bunStroke: '#09090b',
+          sesame: '#e5e7eb',
+          patties: 2,
+          pattyColor: '#4d2018',
+          pattyStroke: '#1a0906',
+          cheese: '#ffbe0b',
+          lettuce: '#70e000',
+          sauce: '#9d0208',
+          extras: ['bacon', 'jalapeno'],
+          glow: 'rgba(168, 85, 247, 0.38)',
+          accent: '#a855f7'
+        }
+      },
+      {
+        id: 'royal',
+        name: 'Золотой Королевский',
+        price: 25000,
+        perTap: 350,
+        desc: 'Сусальное золото и тройная котлета',
+        theme: {
+          bunTop: '#ffd166',
+          bunBottom: '#e09f1f',
+          bunStroke: '#805300',
+          sesame: '#ffffff',
+          patties: 3,
+          pattyColor: '#5a2614',
+          pattyStroke: '#290e05',
+          cheese: '#fff3b0',
+          lettuce: '#52b788',
+          sauce: '#ff758f',
+          extras: ['gold', 'bacon'],
+          glow: 'rgba(255, 215, 0, 0.5)',
+          accent: '#facc15'
+        }
+      },
+      {
+        id: 'cyber',
+        name: 'Кибер-Бургер 2077',
+        price: 100000,
+        perTap: 1000,
+        desc: 'Неоновая булочка и квантовая котлета',
+        theme: {
+          bunTop: '#161b33',
+          bunBottom: '#0d1024',
+          bunStroke: '#00f5d4',
+          sesame: '#ff2e97',
+          patties: 2,
+          pattyColor: '#3a0ca3',
+          pattyStroke: '#00f5d4',
+          cheese: '#00f5d4',
+          lettuce: '#b5179e',
+          sauce: '#f72585',
+          extras: ['neon', 'gold'],
+          glow: 'rgba(0, 245, 212, 0.5)',
+          accent: '#00f5d4'
+        }
+      }
+      ,{
+        id: 'bbq', name: 'Дымный BBQ', price: 180000, perTap: 2400,
+        desc: 'Копчёный соус, бекон и двойной сыр',
+        theme: { bunTop:'#b96b32', bunBottom:'#7b3f1d', bunStroke:'#3b1c0c', sesame:'#f8d7a1', patties:3, pattyColor:'#4b2114', pattyStroke:'#1c0b06', cheese:'#f6bd45', lettuce:'#548c42', sauce:'#7b1f16', extras:['bacon'], glow:'rgba(180,80,30,.45)', accent:'#c46b32' }
+      },{
+        id: 'avocado', name: 'Авокадо Фреш', price: 400000, perTap: 5500,
+        desc: 'Авокадо, зелень и нежный соус',
+        theme: { bunTop:'#d9a45e', bunBottom:'#b77a37', bunStroke:'#70451d', sesame:'#fff0cf', patties:2, pattyColor:'#58301c', pattyStroke:'#2c140b', cheese:'#e6c75a', lettuce:'#80b918', sauce:'#8ac926', extras:['tomato'], glow:'rgba(120,190,70,.4)', accent:'#8ac926' }
+      },{
+        id: 'volcano', name: 'Вулкан XXL', price: 900000, perTap: 12000,
+        desc: 'Три котлеты и огненный соус',
+        theme: { bunTop:'#ef7d32', bunBottom:'#b94b18', bunStroke:'#63220b', sesame:'#ffe0a3', patties:3, pattyColor:'#552015', pattyStroke:'#260b05', cheese:'#ffbf00', lettuce:'#3a8f35', sauce:'#e32619', extras:['jalapeno','bacon'], glow:'rgba(255,55,15,.55)', accent:'#ff5722' }
+      },{
+        id: 'galaxy', name: 'Галактический', price: 2500000, perTap: 30000,
+        desc: 'Космический неон и звёздный вкус',
+        theme: { bunTop:'#34245c', bunBottom:'#17102f', bunStroke:'#0b061b', sesame:'#ffdf6e', patties:3, pattyColor:'#43205e', pattyStroke:'#170923', cheese:'#31d6c5', lettuce:'#a0e548', sauce:'#d63384', extras:['neon','gold'], glow:'rgba(100,70,255,.55)', accent:'#9b7bff' }
+      }
+    ];
+
+    // =========================================================================
+    // СОСТОЯНИЕ И СОХРАНЕНИЕ (localStorage)
+    // =========================================================================
+    const STORAGE_KEY = 'burger_tapper_save_v1';
+
+    const DEFAULT_STATE = {
+      coins: 0,
+      owned: ['cheese'],
+      selectedId: 'cheese',
+      soundOn: true,
+      upgrades: { power: 0, combo: 0, bonus: 0 }
+    };
+
+    let state = loadState();
+
+    // Комбо / жара
+    let comboValue = 0; // 0..100
+    let feverTimer = 0; // секунды до конца x2
+    let lastTick = performance.now();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return { ...DEFAULT_STATE };
+        const parsed = JSON.parse(raw);
+        return {
+          coins: typeof parsed.coins === 'number' && !isNaN(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : 0,
+          owned: Array.isArray(parsed.owned) && parsed.owned.includes('cheese') ? parsed.owned : ['cheese'],
+          selectedId: typeof parsed.selectedId === 'string' ? parsed.selectedId : 'cheese',
+          soundOn: typeof parsed.soundOn === 'boolean' ? parsed.soundOn : true,
+          upgrades: { power: Math.max(0, Math.floor(parsed.upgrades?.power || 0)), combo: Math.max(0, Math.floor(parsed.upgrades?.combo || 0)), bonus: Math.max(0, Math.floor(parsed.upgrades?.bonus || 0)) }
+        };
+      } catch (e) {
+        return { ...DEFAULT_STATE };
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        // Игнорируем ограничения квоты
+      }
+    }
+
+    // Доход всегда от лучшего купленного бургера
+    function getBestPerTap() {
+      let best = 1;
+      for (const b of BURGERS) {
+        if (state.owned.includes(b.id) && b.perTap > best) {
+          best = b.perTap;
+        }
+      }
+      return best * (1 + (state.upgrades?.power || 0)) + (state.upgrades?.bonus || 0) * 5;
+    }
+
+    function getSelectedBurger() {
+      return BURGERS.find(b => b.id === state.selectedId) || BURGERS[0];
+    }
+
+    function formatNum(num) {
+      return num.toLocaleString('ru-RU');
+    }
+
+    // =========================================================================
+    // ПРОЦЕДУРНЫЙ ЗВУК (Web Audio API)
+    // =========================================================================
+    let audioCtx = null;
+
+    function ensureAudio() {
+      if (!state.soundOn) return null;
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      return audioCtx;
+    }
+
+    function playTapSound(isFever) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = isFever ? 'triangle' : 'sine';
+
+      const baseFreq = isFever ? 300 + Math.random() * 80 : 190 + Math.random() * 45;
+      osc.frequency.setValueAtTime(baseFreq, now);
+      osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.6, now + 0.045);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(isFever ? 0.22 : 0.16, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.1);
+    }
+
+    function playBuySound() {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+      const notes = [523.25, 659.25, 783.99];
+      notes.forEach((freq, i) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now + i * 0.06);
+        gain.gain.setValueAtTime(0.001, now + i * 0.06);
+        gain.gain.linearRampToValueAtTime(0.18, now + i * 0.06 + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.18);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + i * 0.06);
+        osc.stop(now + i * 0.06 + 0.2);
+      });
+    }
+
+    // =========================================================================
+    // РЕНДЕР МНОГОСЛОЙНОГО SVG-БУРГЕРА
+    // =========================================================================
+    function renderBurgerSVG(burger) {
+      const t = burger.theme;
+      const svg = document.getElementById('burger-svg');
+      const has = (name) => t.extras.includes(name);
+
+      // Позиционируем слои снизу вверх
+      let y = 178;
+      let layers = '';
+
+      // Тень под бургером
+      layers += `<ellipse cx="130" cy="204" rx="95" ry="12" fill="rgba(0,0,0,0.45)"/>`;
+
+      // Нижняя булочка
+      layers += `
+        <path d="M 38 ${y} Q 130 ${y + 26} 222 ${y} L 222 ${y - 16} Q 130 ${y - 8} 38 ${y - 16} Z"
+              fill="${t.bunBottom}" stroke="${t.bunStroke}" stroke-width="5" stroke-linejoin="round"/>
+      `;
+      y -= 18;
+
+      // Котлеты и сыр
+      for (let i = 0; i < t.patties; i++) {
+        // Сыр над котлетой
+        layers += `
+          <rect x="34" y="${y - 18}" width="192" height="22" rx="11"
+                fill="${t.pattyColor}" stroke="${t.pattyStroke}" stroke-width="4.5"/>
+          <path d="M 42 ${y - 18} L 218 ${y - 18} L 208 ${y - 4} L 182 ${y - 14} L 154 ${y - 2} L 128 ${y - 15} L 98 ${y - 3} L 68 ${y - 14} L 48 ${y - 5} Z"
+                fill="${t.cheese}" stroke="${t.bunStroke}" stroke-width="2.5" stroke-linejoin="round"/>
+        `;
+        y -= 20;
+
+        // Бекон между слоями
+        if (has('bacon') && i === 0) {
+          layers += `
+            <path d="M 42 ${y - 2} Q 68 ${y - 12} 96 ${y - 2} T 156 ${y - 2} T 218 ${y - 4}"
+                  fill="none" stroke="#9e2a2b" stroke-width="9" stroke-linecap="round"/>
+            <path d="M 42 ${y - 2} Q 68 ${y - 12} 96 ${y - 2} T 156 ${y - 2} T 218 ${y - 4}"
+                  fill="none" stroke="#f4a261" stroke-width="3" stroke-linecap="round" stroke-dasharray="10 12"/>
+          `;
+          y -= 6;
+        }
+      }
+
+      // Грибы
+      if (has('mushrooms')) {
+        layers += `
+          <g fill="#a38b75" stroke="#4a3728" stroke-width="2.5">
+            <path d="M 55 ${y} Q 65 ${y - 16} 80 ${y} Z"/>
+            <path d="M 105 ${y - 2} Q 120 ${y - 18} 135 ${y - 2} Z"/>
+            <path d="M 162 ${y} Q 178 ${y - 16} 194 ${y} Z"/>
+          </g>
+        `;
+        y -= 6;
+      }
+
+      // Халапеньо
+      if (has('jalapeno')) {
+        layers += `
+          <g fill="#2b9348" stroke="#1b4332" stroke-width="3">
+            <ellipse cx="76" cy="${y - 4}" rx="15" ry="6"/>
+            <ellipse cx="132" cy="${y - 6}" rx="16" ry="6.5"/>
+            <ellipse cx="186" cy="${y - 4}" rx="15" ry="6"/>
+          </g>
+          <g fill="#d9ed92">
+            <circle cx="76" cy="${y - 4}" r="2.2"/>
+            <circle cx="132" cy="${y - 6}" r="2.2"/>
+            <circle cx="186" cy="${y - 4}" r="2.2"/>
+          </g>
+        `;
+        y -= 6;
+      }
+
+      // Помидоры
+      if (has('tomato')) {
+        layers += `
+          <rect x="44" y="${y - 10}" width="172" height="10" rx="5" fill="#e63946" stroke="#780000" stroke-width="2.5"/>
+        `;
+        y -= 8;
+      }
+
+      // Лист салата
+      layers += `
+        <path d="M 30 ${y} Q 45 ${y - 14} 62 ${y - 2} T 102 ${y - 3} T 142 ${y - 2} T 182 ${y - 4} T 230 ${y - 1} L 222 ${y + 7} L 38 ${y + 7} Z"
+              fill="${t.lettuce}" stroke="#1b4332" stroke-width="3" stroke-linejoin="round"/>
+      `;
+      y -= 6;
+
+      // Соус
+      layers += `
+        <path d="M 48 ${y} Q 130 ${y + 10} 212 ${y}" fill="none" stroke="${t.sauce}" stroke-width="7" stroke-linecap="round"/>
+      `;
+
+      // Верхняя булочка
+      const bunHeight = 56;
+      layers += `
+        <path d="M 34 ${y} C 34 ${y - bunHeight}, 226 ${y - bunHeight}, 226 ${y} Z"
+              fill="${t.bunTop}" stroke="${t.bunStroke}" stroke-width="5" stroke-linejoin="round"/>
+        <!-- Блик на булочке -->
+        <path d="M 66 ${y - 20} Q 105 ${y - 44} 152 ${y - 34}"
+              fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="7" stroke-linecap="round"/>
+      `;
+
+      // Кунжут
+      const sesamePoints = [
+        [82, y - 24], [112, y - 36], [148, y - 33], [178, y - 20],
+        [100, y - 18], [134, y - 22], [164, y - 12]
+      ];
+      for (const [sx, sy] of sesamePoints) {
+        layers += `<ellipse cx="${sx}" cy="${sy}" rx="4.5" ry="2.6" transform="rotate(-18 ${sx} ${sy})" fill="${t.sesame}"/>`;
+      }
+
+      // Неоновые полосы для кибер-бургера
+      if (has('neon')) {
+        layers += `
+          <path d="M 52 ${y - 6} L 208 ${y - 6}" stroke="#00f5d4" stroke-width="2.5" stroke-dasharray="14 8" opacity="0.9"/>
+        `;
+      }
+
+      // Корона для золотого бургера
+      if (has('gold')) {
+        layers += `
+          <path d="M 105 ${y - 44} L 112 ${y - 64} L 130 ${y - 50} L 148 ${y - 64} L 155 ${y - 44} Z"
+                fill="#ffe066" stroke="#805300" stroke-width="3" stroke-linejoin="round"/>
+        `;
+      }
+
+      svg.innerHTML = layers;
+
+      // Обновляем свечение под бургером
+      const glow = document.getElementById('burger-glow');
+      if (feverTimer <= 0) {
+        glow.style.background = `radial-gradient(circle, ${t.glow} 0%, rgba(0,0,0,0) 70%)`;
+      }
+    }
+
+    // =========================================================================
+    // ЧАСТИЦЫ И ВСПЛЫВАЮЩИЙ ТЕКСТ
+    // =========================================================================
+    function spawnFloatingText(x, y, amount, isFever) {
+      const el = document.createElement('div');
+      el.className = 'floating-text' + (isFever ? ' fever' : '');
+      const jitterX = (Math.random() - 0.5) * 44;
+      el.style.left = `${x + jitterX}px`;
+      el.style.top = `${y - 10}px`;
+      el.textContent = `+${formatNum(amount)}`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 760);
+    }
+
+    function spawnParticles(x, y, burger, isFever) {
+      const count = isFever ? 10 : 6;
+      const colors = [burger.theme.sesame, burger.theme.bunTop, '#ffd166', isFever ? '#ff5500' : burger.theme.sauce];
+      for (let i = 0; i < count; i++) {
+        const p = document.createElement('div');
+        p.className = 'particle';
+        const size = 5 + Math.random() * 6;
+        p.style.width = `${size}px`;
+        p.style.height = `${size * (Math.random() > 0.5 ? 1 : 0.65)}px`;
+        p.style.left = `${x}px`;
+        p.style.top = `${y}px`;
+        p.style.background = colors[i % colors.length];
+        document.body.appendChild(p);
+
+        const angle = Math.random() * Math.PI * 2;
+        const velocity = 55 + Math.random() * (isFever ? 105 : 70);
+        const dx = Math.cos(angle) * velocity;
+        const dy = Math.sin(angle) * velocity - 25;
+
+        p.animate([
+          { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+          { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.25)`, opacity: 0 }
+        ], {
+          duration: 420 + Math.random() * 180,
+          easing: 'cubic-bezier(0.16, 1, 0.3, 1)'
+        }).onfinish = () => p.remove();
+      }
+    }
+
+    // =========================================================================
+    // ОБНОВЛЕНИЕ ИНТЕРФЕЙСА И МАГАЗИНА
+    // =========================================================================
+    function updateHeaderUI() {
+      const selected = getSelectedBurger();
+      const baseTap = getBestPerTap();
+      const isFever = feverTimer > 0;
+      const currentTap = baseTap * (isFever ? 2 : 1);
+
+      document.getElementById('coin-count').textContent = formatNum(state.coins);
+      document.getElementById('active-burger-name').textContent = selected.name;
+      document.getElementById('per-tap-display').textContent = `+${formatNum(currentTap)}`;
+      document.getElementById('owned-count').textContent = state.owned.length;
+      document.getElementById('sound-toggle').textContent = state.soundOn ? '🔊' : '🔇';
+
+      const feverBadge = document.getElementById('fever-badge');
+      const glow = document.getElementById('burger-glow');
+      const comboBar = document.getElementById('combo-bar');
+      const comboLabel = document.getElementById('combo-label');
+
+      if (isFever) {
+        feverBadge.classList.remove('hidden');
+        glow.classList.add('fever');
+        comboBar.style.width = `${Math.min(100, (feverTimer / (5 + (state.upgrades?.combo || 0) * 2)) * 100)}%`;
+        comboLabel.textContent = 'x2 🔥';
+        comboLabel.className = 'text-[11px] font-black text-orange-400 w-12 text-right';
+      } else {
+        feverBadge.classList.add('hidden');
+        glow.classList.remove('fever');
+        comboBar.style.width = `${Math.min(100, comboValue)}%`;
+        comboLabel.textContent = 'x1';
+        comboLabel.className = 'text-[11px] font-black text-stone-300 w-12 text-right';
+      }
+    }
+
+    function renderShop() {
+      const list = document.getElementById('shop-list');
+      list.innerHTML = '';
+
+      for (const b of BURGERS) {
+        const isOwned = state.owned.includes(b.id);
+        const isSelected = state.selectedId === b.id;
+        const canAfford = state.coins >= b.price;
+
+        const card = document.createElement('div');
+        card.className = `card-brutal rounded-2xl p-2.5 flex items-center justify-between gap-2.5 ${
+          isSelected ? 'ring-2 ring-amber-400' : ''
+        }`;
+
+        // Иконка цвета бургера
+        const swatch = `
+          <div class="w-11 h-11 rounded-xl shrink-0 border-2 border-stone-950 flex items-center justify-center text-xl shadow"
+               style="background: linear-gradient(145deg, ${b.theme.bunTop}, ${b.theme.bunBottom});">
+            🍔
+          </div>
+        `;
+
+        const info = `
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-1.5">
+              <span class="font-black text-sm text-amber-100 truncate">${b.name}</span>
+              ${isSelected ? '<span class="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-400 text-stone-950 shrink-0">АКТИВЕН</span>' : ''}
+            </div>
+            <div class="text-[11px] text-stone-400 truncate">${b.desc}</div>
+            <div class="text-xs font-extrabold text-emerald-400 mt-0.5">+${formatNum(b.perTap)} за тап</div>
+          </div>
+        `;
+
+        let btnHtml = '';
+        if (isOwned) {
+          btnHtml = `
+            <button data-action="select" data-id="${b.id}"
+              class="btn-brutal shrink-0 rounded-xl px-3 py-2 text-xs font-black ${
+                isSelected
+                  ? 'bg-stone-700 text-stone-300'
+                  : 'bg-amber-400 text-stone-950'
+              }">
+              ${isSelected ? 'ВЫБРАН' : 'ВЫБРАТЬ'}
+            </button>
+          `;
+        } else {
+          btnHtml = `
+            <button data-action="buy" data-id="${b.id}"
+              class="btn-brutal shrink-0 rounded-xl px-3 py-2 text-xs font-black ${
+                canAfford
+                  ? 'bg-emerald-400 text-stone-950'
+                  : 'bg-stone-800 text-stone-400 opacity-75'
+              }">
+              🪙 ${formatNum(b.price)}
+            </button>
+          `;
+        }
+
+        card.innerHTML = swatch + info + btnHtml;
+        list.appendChild(card);
+      }
+
+      // Обработчики кнопок магазина
+      list.querySelectorAll('button[data-action]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const action = btn.dataset.action;
+          const id = btn.dataset.id;
+          const burger = BURGERS.find(x => x.id === id);
+          if (!burger) return;
+
+          if (action === 'select' && state.owned.includes(id)) {
+            state.selectedId = id;
+            saveState();
+            renderBurgerSVG(burger);
+            updateHeaderUI();
+            renderShop();
+          } else if (action === 'buy' && !state.owned.includes(id)) {
+            if (state.coins >= burger.price) {
+              state.coins -= burger.price;
+              state.owned.push(id);
+              state.selectedId = id;
+              playBuySound();
+              if (navigator.vibrate) navigator.vibrate([20, 30, 20]);
+              saveState();
+              renderBurgerSVG(burger);
+              updateHeaderUI();
+              renderShop();
+            }
+          }
+        });
+      });
+      renderUpgrades();
+    }
+
+    const UPGRADE_DATA = [
+      { id:'power', name:'Сильный палец', desc:'Увеличивает доход от каждого тапа на 100%', base:120, icon:'👆' },
+      { id:'combo', name:'Разогрев', desc:'Увеличивает длительность «Жары»', base:250, icon:'🔥' },
+      { id:'bonus', name:'Золотая крошка', desc:'Добавляет +5 монет к каждому тапу за уровень', base:500, icon:'✨' }
+    ];
+    function renderUpgrades() {
+      const list = document.getElementById('upgrade-list');
+      if (!list) return;
+      list.innerHTML = '';
+      for (const u of UPGRADE_DATA) {
+        const level = state.upgrades?.[u.id] || 0;
+        const price = Math.floor(u.base * Math.pow(1.85, level));
+        const card = document.createElement('div');
+        card.className = 'upgrade-card';
+        card.innerHTML = `<div class="upgrade-icon">${u.icon}</div><div class="upgrade-info"><b>${u.name} · ур. ${level}</b><small>${u.desc}</small><strong>🪙 ${formatNum(price)}</strong></div><button class="upgrade-buy" data-upgrade="${u.id}" ${state.coins < price ? 'disabled' : ''}>КУПИТЬ</button>`;
+        list.appendChild(card);
+      }
+      list.querySelectorAll('button[data-upgrade]').forEach(btn => btn.addEventListener('click', () => {
+        const u = UPGRADE_DATA.find(x => x.id === btn.dataset.upgrade);
+        if (!u) return;
+        const level = state.upgrades?.[u.id] || 0;
+        const price = Math.floor(u.base * Math.pow(1.85, level));
+        if (state.coins < price) return;
+        state.coins -= price; state.upgrades[u.id] = level + 1;
+        if (u.id === 'combo') { /* longer heat window is applied by the tap handler */ }
+        playBuySound(); saveState(); updateHeaderUI(); renderUpgrades(); updateShopAffordability();
+      }));
+    }
+
+    // =========================================================================
+    // ОБРАБОТКА ТАПА ПО БУРГЕРУ
+    // =========================================================================
+    const burgerBtn = document.getElementById('burger-btn');
+    let squishTimeout = null;
+
+    function handleTap(clientX, clientY) {
+      const selected = getSelectedBurger();
+      const baseTap = getBestPerTap();
+
+      // Заряжаем комбо-жару
+      if (feverTimer <= 0) {
+        comboValue = Math.min(100, comboValue + 14);
+        if (comboValue >= 100) {
+          feverTimer = 5 + (state.upgrades?.combo || 0) * 2; // улучшенная длительность жара
+          comboValue = 0;
+        }
+      } else {
+        // Слегка продлеваем жару при активном тапе
+        feverTimer = Math.min(5 + (state.upgrades?.combo || 0) * 2, feverTimer + 0.14);
+      }
+
+      const isFever = feverTimer > 0;
+      const gain = baseTap * (isFever ? 2 : 1);
+      state.coins += gain;
+
+      // Анимация сжатия
+      burgerBtn.classList.remove('squish');
+      void burgerBtn.offsetWidth;
+      burgerBtn.classList.add('squish');
+      clearTimeout(squishTimeout);
+      squishTimeout = setTimeout(() => burgerBtn.classList.remove('squish'), 110);
+
+      // Звук и вибрация
+      playTapSound(isFever);
+      if (navigator.vibrate) {
+        navigator.vibrate(isFever ? 18 : 10);
+      }
+
+      // Координаты эффекта
+      const rect = burgerBtn.getBoundingClientRect();
+      const x = clientX || rect.left + rect.width / 2;
+      const y = clientY || rect.top + rect.height / 2;
+
+      spawnFloatingText(x, y, gain, isFever);
+      spawnParticles(x, y, selected, isFever);
+
+      saveState();
+      updateHeaderUI();
+      // Обновляем доступность кнопок в магазине без пересборки всего списка каждый тап
+      updateShopAffordability();
+      renderUpgrades();
+    }
+
+    function updateShopAffordability() {
+      const buyButtons = document.querySelectorAll('#shop-list button[data-action="buy"]');
+      buyButtons.forEach(btn => {
+        const burger = BURGERS.find(b => b.id === btn.dataset.id);
+        if (!burger) return;
+        const canAfford = state.coins >= burger.price;
+        btn.className = `btn-brutal shrink-0 rounded-xl px-3 py-2 text-xs font-black ${
+          canAfford
+            ? 'bg-emerald-400 text-stone-950'
+            : 'bg-stone-800 text-stone-400 opacity-75'
+        }`;
+      });
+    }
+
+    burgerBtn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      handleTap(e.clientX, e.clientY);
+    });
+
+    // =========================================================================
+    // ЗВУК И СБРОС ПРОГРЕССА
+    // =========================================================================
+    document.getElementById('sound-toggle').addEventListener('click', () => {
+      state.soundOn = !state.soundOn;
+      saveState();
+      updateHeaderUI();
+    });
+
+    const resetModal = document.getElementById('reset-modal');
+    document.getElementById('reset-open-btn').addEventListener('click', () => {
+      resetModal.classList.add('open');
+    });
+    document.getElementById('reset-cancel-btn').addEventListener('click', () => {
+      resetModal.classList.remove('open');
+    });
+    document.getElementById('reset-confirm-btn').addEventListener('click', () => {
+      state = { ...DEFAULT_STATE, owned: ['cheese'], upgrades: { power:0, combo:0, bonus:0 } };
+      comboValue = 0;
+      feverTimer = 0;
+      saveState();
+      renderBurgerSVG(getSelectedBurger());
+      updateHeaderUI();
+      renderShop();
+      resetModal.classList.remove('open');
+    });
+
+    // =========================================================================
+    // ИГРОВОЙ ЦИКЛ ДЛЯ ШКАЛЫ КОМБО / ЖАРЫ
+    // =========================================================================
+    function loop(now) {
+      const dt = Math.min(0.1, (now - lastTick) / 1000);
+      lastTick = now;
+
+      let changed = false;
+      if (feverTimer > 0) {
+        feverTimer = Math.max(0, feverTimer - dt);
+        changed = true;
+      } else if (comboValue > 0) {
+        comboValue = Math.max(0, comboValue - dt * 22);
+        changed = true;
+      }
+
+      if (changed) {
+        updateHeaderUI();
+      }
+      requestAnimationFrame(loop);
+    }
+
+    // =========================================================================
+    document.addEventListener('visibilitychange', () => { if (document.hidden) saveState(); });
+    window.addEventListener('pagehide', saveState);
+
+    // СТАРТ ИГРЫ
+    // =========================================================================
+    window.addEventListener('load', () => {
+      renderBurgerSVG(getSelectedBurger());
+      updateHeaderUI();
+      renderShop();
+      requestAnimationFrame(loop);
+    });
+  </script>
+</body>
+</html>
